@@ -659,10 +659,11 @@ async def get_bulk_upload_status(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    check_placement_access(current_user)
+    user_id = check_placement_access(current_user)
     
     bulk_upload = db.query(BulkResume).filter(
-        BulkResume.upload_batch_id == batch_id
+        BulkResume.upload_batch_id == batch_id,
+        BulkResume.uploader_id == user_id  # Enforce ownership
     ).first()
     
     if not bulk_upload:
@@ -690,19 +691,22 @@ async def get_resumes(
     sort_by: Optional[str] = "analyzed_at",
     order: Optional[str] = "desc"
 ):
-    """Get all uploaded resumes"""
-    check_placement_access(current_user)
+    """Get all uploaded resumes created by the current user"""
+    user_id = check_placement_access(current_user)
     
-    query = db.query(Resume)
+    # Filter resumes linked to bulk uploads by this user
+    query = db.query(Resume).join(BulkResume, Resume.bulk_upload_id == BulkResume.id).filter(
+        BulkResume.uploader_id == user_id
+    )
     
     # Search filter
     if search:
         search_term = f"%{search}%"
         query = query.filter(
-            Resume.full_name.ilike(search_term) |
-            Resume.email.ilike(search_term) |
-            Resume.university.ilike(search_term) |
-            Resume.branch.ilike(search_term)
+            (Resume.full_name.ilike(search_term)) |
+            (Resume.email.ilike(search_term)) |
+            (Resume.university.ilike(search_term)) |
+            (Resume.branch.ilike(search_term))
         )
     
     # Sorting
@@ -731,14 +735,21 @@ async def get_resumes_stats(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    """Get statistics about uploaded resumes"""
-    check_placement_access(current_user)
+    """Get statistics about uploaded resumes for current user"""
+    user_id = check_placement_access(current_user)
     
-    total_resumes = db.query(Resume).count()
-    verified_resumes = db.query(Resume).filter(Resume.is_verified == True).count()
+    # Base query for user's resumes
+    user_resumes = db.query(Resume).join(BulkResume, Resume.bulk_upload_id == BulkResume.id).filter(
+        BulkResume.uploader_id == user_id
+    )
+    
+    total_resumes = user_resumes.count()
+    verified_resumes = user_resumes.filter(Resume.is_verified == True).count()
     
     # Count resumes by file type
     file_types = db.query(Resume.file_type, func.count(Resume.id)) \
+                  .join(BulkResume, Resume.bulk_upload_id == BulkResume.id) \
+                  .filter(BulkResume.uploader_id == user_id) \
                   .group_by(Resume.file_type) \
                   .all()
     
@@ -748,12 +759,13 @@ async def get_resumes_stats(
                          BulkResume.processed_resumes,
                          BulkResume.failed_resumes,
                          BulkResume.uploaded_at) \
+                  .filter(BulkResume.uploader_id == user_id) \
                   .order_by(BulkResume.uploaded_at.desc()) \
                   .limit(10) \
                   .all()
     
     # Get recent uploads summary
-    recent_uploads = db.query(Resume).order_by(Resume.analyzed_at.desc()).limit(5).all()
+    recent_uploads = user_resumes.order_by(Resume.analyzed_at.desc()).limit(5).all()
     
     return {
         "total_resumes": total_resumes,
@@ -789,11 +801,16 @@ async def get_resume_details(
     current_user = Depends(get_current_user)
 ):
     """Get detailed information about a specific resume"""
-    check_placement_access(current_user)
+    user_id = check_placement_access(current_user)
     
-    resume = db.query(Resume).filter(Resume.id == resume_id).first()
+    # Join with BulkResume to verify ownership
+    resume = db.query(Resume).join(BulkResume, Resume.bulk_upload_id == BulkResume.id).filter(
+        Resume.id == resume_id,
+        BulkResume.uploader_id == user_id
+    ).first()
+    
     if not resume:
-        raise HTTPException(status_code=404, detail="Resume not found")
+        raise HTTPException(status_code=404, detail="Resume not found or access denied")
     
     # Get user details
     user = db.query(User).filter(User.id == resume.user_id).first()
@@ -949,9 +966,11 @@ async def match_resumes_to_job(
         
         # 3. Get verified resumes with error handling
         try:
-            resumes = db.query(Resume).filter(
-                # Removed is_verified check to allow matching on uploaded resumes
-                Resume.user_id.isnot(None)
+            # Filter resumes scoped to this placement cell user via BulkResume
+            resumes = db.query(Resume).join(
+                BulkResume, Resume.bulk_upload_id == BulkResume.id
+            ).filter(
+                BulkResume.uploader_id == user_id
             ).all()
             
             if not resumes:
@@ -1279,9 +1298,16 @@ async def approve_shortlist(
     user_id = check_placement_access(current_user)
     
     try:
-        shortlist = db.query(Shortlist).filter(Shortlist.id == shortlist_id).first()
+        # Secure query with ownership check
+        shortlist = db.query(Shortlist).join(
+            JobDescription, Shortlist.job_description_id == JobDescription.id
+        ).filter(
+            Shortlist.id == shortlist_id,
+            JobDescription.created_by == user_id
+        ).first()
+        
         if not shortlist:
-            raise HTTPException(status_code=404, detail="Shortlist not found")
+            raise HTTPException(status_code=404, detail="Shortlist not found or access denied")
         
         shortlist.status = "approved"
         shortlist.placement_officer_notes = notes
@@ -1309,12 +1335,19 @@ async def forward_to_recruiter(
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
-    check_placement_access(current_user)
+    user_id = check_placement_access(current_user)
     
     try:
-        shortlist = db.query(Shortlist).filter(Shortlist.id == shortlist_id).first()
+        # Secure query with ownership check
+        shortlist = db.query(Shortlist).join(
+            JobDescription, Shortlist.job_description_id == JobDescription.id
+        ).filter(
+            Shortlist.id == shortlist_id,
+            JobDescription.created_by == user_id
+        ).first()
+
         if not shortlist:
-            raise HTTPException(status_code=404, detail="Shortlist not found")
+            raise HTTPException(status_code=404, detail="Shortlist not found or access denied")
         
         shortlist.forwarded_to_recruiter = True
         shortlist.forwarded_at = datetime.utcnow()

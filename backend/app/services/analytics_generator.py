@@ -10,6 +10,7 @@ from app.models.company import Company
 from app.models.job_description import JobDescription
 from app.models.shortlist import Shortlist
 from app.models.resume import Resume
+from app.models.bulk_resume import BulkResume
 
 class AnalyticsGenerator:
     def __init__(self, db: Session, user_id: int):
@@ -33,11 +34,10 @@ class AnalyticsGenerator:
         return analytics
     
     def get_overview_stats(self) -> Dict:
-        """Get overview statistics - FIXED: Count only students with resumes"""
-        # Count only students who have resumes
+        # Count only students who have resumes uploaded by THIS USER (Placement Cell)
         total_students = self.db.query(func.count(func.distinct(Resume.user_id)))\
-            .join(User, Resume.user_id == User.id)\
-            .filter(User.role == "student")\
+            .join(BulkResume, Resume.bulk_upload_id == BulkResume.id)\
+            .filter(BulkResume.uploader_id == self.user_id)\
             .scalar() or 0
         
         # Count placed students (only those with resumes) for THIS USER'S JOBS
@@ -128,8 +128,11 @@ class AnalyticsGenerator:
     
     def get_skill_analysis(self) -> Dict:
         """Analyze skill gaps and requirements"""
-        # Get all skills from resumes
-        all_resumes = self.db.query(Resume).all()
+        # Get all skills from resumes owned by this user
+        all_resumes = self.db.query(Resume)\
+            .join(BulkResume, Resume.bulk_upload_id == BulkResume.id)\
+            .filter(BulkResume.uploader_id == self.user_id)\
+            .all()
         student_skills = {}
         
         for resume in all_resumes:
@@ -199,7 +202,7 @@ class AnalyticsGenerator:
     
     def get_department_performance(self) -> Dict:
         """Get department-wise placement performance - FIXED"""
-        # Query to get department stats based on students with resumes
+        # Query to get department stats based on students with resumes (filtered by user ownership)
         results = self.db.query(
             Resume.branch,
             func.count(func.distinct(Resume.user_id)).label("total_students"),
@@ -211,12 +214,12 @@ class AnalyticsGenerator:
                 )
             )).label("placed_students")
         ).join(
-            User, Resume.user_id == User.id
+            BulkResume, Resume.bulk_upload_id == BulkResume.id
         ).outerjoin(
             Shortlist, Shortlist.student_id == Resume.user_id
         ).filter(
             Resume.branch.isnot(None),
-            User.role == "student"
+            BulkResume.uploader_id == self.user_id
         ).group_by(
             Resume.branch
         ).all()
