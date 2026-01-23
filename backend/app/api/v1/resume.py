@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.models.user import User
 from app.models.resume import Resume
 from app.services.pdf_parser import extract_text_from_pdf_bytes
+from app.services.docx_parser import extract_text_from_docx_bytes
 from app.services.skill_extractor import extract_skills_from_text
 from app.services.ats_score import calculate_ats_score
 
@@ -47,12 +48,16 @@ async def upload_resume(user_id: int, file: UploadFile = File(...), db: Session 
     parsed_text: str | None = None
 
     is_pdf = (file.content_type == "application/pdf") or original_name.lower().endswith(".pdf")
+    is_docx = (file.content_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document") or original_name.lower().endswith(".docx")
 
     if is_pdf:
         # ✅ Use PyMuPDF for PDFs
         parsed_text = extract_text_from_pdf_bytes(contents)
+    elif is_docx:
+        # ✅ Use Custom DOCX Parser
+        parsed_text = extract_text_from_docx_bytes(contents)
     else:
-        # ✅ Only non-PDFs use decode()
+        # Fallback for .txt or others
         try:
             parsed_text = contents.decode(errors="ignore")
         except Exception:

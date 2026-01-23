@@ -43,3 +43,4 @@ class JobDescription(Base):
     company = relationship("Company", back_populates="job_descriptions")
     created_by_user = relationship("User")
     shortlists = relationship("Shortlist", back_populates="job_description", cascade="all, delete-orphan")
+    applications = relationship("JobApplication", back_populates="job", cascade="all, delete-orphan")

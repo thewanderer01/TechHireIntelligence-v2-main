@@ -11,7 +11,7 @@ class User(Base):
     name = Column(String(100), nullable=False)
     email = Column(String(255), unique=True, index=True, nullable=False)
     password = Column(String(255), nullable=False)
-    role = Column(Enum('student', 'placement_cell', 'recruiter', name='user_roles'), nullable=False, default='student')
+    role = Column(String(50), nullable=False, default='student')
     created_at = Column(DateTime, default=datetime.utcnow)
     
     # For placement cell members
@@ -27,4 +27,8 @@ class User(Base):
     student_profile = relationship("StudentProfile", back_populates="user", uselist=False)
     resumes = relationship("Resume", back_populates="user")
     companies = relationship("Company", back_populates="recruiter")
-    bulk_uploads = relationship("BulkResume", back_populates="uploader")  # Added this
+    bulk_uploads = relationship("BulkResume", back_populates="uploader")
+    
+    # Recruiter Module Relationships
+    job_applications = relationship("JobApplication", back_populates="student") # For students
+    interviews = relationship("Interview", back_populates="recruiter") # For recruiters

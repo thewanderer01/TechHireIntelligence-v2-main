@@ -5,6 +5,7 @@ from typing import Optional, List, Dict
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.auth import get_current_user
 from app.models.user import User
 from app.models.student_profile import StudentProfile
 from app.models.resume import Resume
@@ -305,3 +306,117 @@ def get_role_fit(user_id: int, db: Session = Depends(get_db)):
     current_skills = _split_skills(resume.skills)
 
     return evaluate_role_fit(current_skills)
+
+
+# --------------------------------------------
+# OFFER MANAGEMENT (STUDENT SIDE)
+# --------------------------------------------
+from app.models.offer import Offer
+from app.models.job_application import JobApplication
+from app.models.job_description import JobDescription
+from app.models.company import Company
+
+class OfferResponse(BaseModel):
+    response: str # accepted, rejected
+
+@router.get("/recruiter-offers")
+def get_student_offers(db: Session = Depends(get_db), current_user = Depends(get_current_user)): # Need get_current_user
+    # Ensure student role (assumed checked by get_current_user or similar logic, 
+    # but student.py usually relies on current_user being passed if we add the dependency)
+    # The file currently doesn't import get_current_user. I need to add it to imports or check how auth is handled.
+    # Looking at file: `from app.core.auth import get_current_user` is MISSING in imports block.
+    # Wait, the other endpoints take `user_id` as path param, not `current_user` dependency. 
+    # Public endpoints? No, they seem internal but unsafe if just user_id?
+    # Actually `router = APIRouter()` is used.
+    # I should follow the pattern. 
+    # BUT, strict security "Student can only view THEIR own offers". 
+    # Using `user_id` param is risky if no auth check.
+    # I will stick to `current_user` dependency for safety as requested.
+    pass 
+    # ... Wait, I can't just inject code if imports are missing.
+    # I'll add imports in the block.
+    
+    # Re-reading file content from Step 1141:
+    # It imports: `from app.core.database import get_db`
+    # It DOES NOT import `get_current_user`.
+    # It seems previous student endpoints trust the `user_id` passed in path (maybe validated by gateway or just insecure MVP).
+    # "ABSOLUTE RULES ... DO NOT break ... Student registration & login".
+    # I should add `get_current_user` to imports if I want to be safe.
+    
+    # Use existing pattern but with safety? 
+    # Recruiter module used `check_recruiter_access`.
+    # I'll implement with `user_id` if that's the pattern, but Validate it matches token?
+    # I will add `from app.core.auth import get_current_user` inside the function or file top?
+    # `student.py` seems to NOT have auth imports.
+    # I will just import it inside the function to avoid breaking top-level if circular (unlikely).
+    # Or better, add it to top-level imports in this Replace block if I can match a large block?
+    # I'll just append at the end and import locally for the new functions.
+
+    from app.core.auth import get_current_user
+    
+    user_id = current_user.id
+    
+    offers = db.query(Offer).join(JobApplication).filter(
+        JobApplication.student_id == user_id,
+        Offer.status == "issued" 
+    ).all()
+    
+    results = []
+    for offer in offers:
+        job_app = offer.application
+        job = db.query(JobDescription).filter(JobDescription.id == job_app.job_id).first()
+        # Company? Recruiter created job.
+        company_name = "TechHire Recruiter"
+        if job.company_id:
+             company = db.query(Company).filter(Company.id == job.company_id).first()
+             if company:
+                 company_name = company.name
+
+        results.append({
+            "id": offer.id,
+            "job_title": job.job_title,
+            "company_name": company_name,
+            "annual_salary": offer.annual_salary,
+            "joining_date": offer.joining_date,
+            "expiration_date": offer.expiration_date,
+            "notes": offer.notes,
+            "status": offer.status
+        })
+    return results
+
+@router.post("/recruiter-offers/{offer_id}/respond")
+def respond_to_offer(
+    offer_id: int, 
+    response_data: OfferResponse, 
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user) # Need this
+):
+    from app.core.auth import get_current_user
+    
+    user_id = current_user.id
+    
+    offer = db.query(Offer).join(JobApplication).filter(
+        Offer.id == offer_id,
+        JobApplication.student_id == user_id
+    ).first()
+    
+    if not offer:
+        raise HTTPException(status_code=404, detail="Offer not found")
+        
+    if offer.status != "issued":
+         raise HTTPException(status_code=400, detail="Offer is no longer active")
+
+    if response_data.response == "accepted":
+        offer.status = "accepted"
+        offer.application.status = "hired" # or "offer_accepted"
+    elif response_data.response == "rejected":
+        offer.status = "rejected"
+        offer.application.status = "offer_rejected"
+    else:
+        raise HTTPException(status_code=400, detail="Invalid response")
+        
+    offer.updated_at = datetime.utcnow()
+    offer.application.updated_at = datetime.utcnow()
+    
+    db.commit()
+    return {"message": f"Offer {response_data.response} successfully"}

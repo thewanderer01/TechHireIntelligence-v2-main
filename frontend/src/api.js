@@ -103,6 +103,105 @@ export async function loginUser(data) {
   return res.data;
 }
 
+/* ================= RECRUITER APIS ================= */
+
+// Dashboard
+export async function getRecruiterDashboard() {
+  const res = await api.get("/recruiter/dashboard");
+  return res.data;
+}
+
+// Jobs
+export async function getRecruiterJobs() {
+  const res = await api.get("/recruiter/jobs");
+  return res.data;
+}
+
+export async function createRecruiterJob(jobData) {
+  const res = await api.post("/recruiter/jobs", jobData);
+  return res.data;
+}
+
+export async function updateRecruiterJob(jobId, jobData) {
+  const res = await api.put(`/recruiter/jobs/${jobId}`, jobData);
+  return res.data;
+}
+
+export async function closeRecruiterJob(jobId) {
+  const res = await api.put(`/recruiter/jobs/${jobId}/close`);
+  return res.data;
+}
+
+export async function deleteRecruiterJob(jobId) {
+  const res = await api.delete(`/recruiter/jobs/${jobId}`);
+  return res.data;
+}
+
+// Candidates / Pipeline
+export async function getJobCandidates(jobId) {
+  const res = await api.get(`/recruiter/jobs/${jobId}/candidates`);
+  return res.data;
+}
+
+export async function updateApplicationStatus(applicationId, statusData) {
+  // statusData: { status: "interview", recruiter_notes: "...", rejection_reason: "..." }
+  const res = await api.post(`/recruiter/applications/${applicationId}/status`, statusData);
+  return res.data;
+}
+
+export async function deleteApplication(applicationId) {
+  const res = await api.delete(`/recruiter/applications/${applicationId}`);
+  return res.data;
+}
+
+// Interviews
+export async function getRecruiterInterviews() {
+  const res = await api.get("/recruiter/interviews");
+  return res.data;
+}
+
+export async function scheduleInterview(interviewData) {
+  const res = await api.post("/recruiter/interviews", interviewData);
+  return res.data;
+}
+
+export async function cancelRecruiterInterview(interviewId) {
+  const res = await api.delete(`/recruiter/interviews/${interviewId}`);
+  return res.data;
+}
+
+export async function recordInterviewDecision(interviewId, decisionData) {
+  const res = await api.post(`/recruiter/interviews/${interviewId}/decision`, decisionData);
+  return res.data;
+}
+
+// Offers
+export async function getRecruiterOffers() {
+  const res = await api.get("/recruiter/offers");
+  return res.data;
+}
+
+export async function createOffer(offerData) {
+  const res = await api.post("/recruiter/offers", offerData);
+  return res.data;
+}
+
+export async function deleteRecruiterOffer(offerId) {
+  const res = await api.delete(`/recruiter/offers/${offerId}`);
+  return res.data;
+}
+
+// Student Offers
+export async function getStudentOffers() {
+  const res = await api.get("/student/recruiter-offers");
+  return res.data;
+}
+
+export async function respondToOffer(offerId, response) {
+  const res = await api.post(`/student/recruiter-offers/${offerId}/respond`, { response });
+  return res.data;
+}
+
 /* ================= PLACEMENT CELL APIS ================= */
 
 // Companies
@@ -257,5 +356,20 @@ export async function getSkillBenchmark(userId) {
 
 export async function getRoleFit(userId) {
   const res = await api.get(`/student/role-fit/${userId}`);
+  return res.data;
+}
+
+/* ================= PUBLIC APIS ================= */
+
+export async function getPublicJob(jobId) {
+  // Use public endpoint
+  const res = await api.get(`/public/jobs/${jobId}/apply`);
+  return res.data;
+}
+
+export async function applyPublicJob(jobId, formData) {
+  const res = await api.post(`/public/jobs/${jobId}/apply`, formData, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
   return res.data;
 }

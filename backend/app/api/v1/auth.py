@@ -4,7 +4,10 @@ from app.core.database import get_db
 from app.models.user import User
 from app.core.auth import create_access_token, verify_password
 
+import logging
+
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 @router.post("/register")
 async def register(user_data: dict, db: Session = Depends(get_db)):
@@ -40,7 +43,10 @@ async def login(credentials: dict, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == credentials["email"]).first()
     
     if not user or user.password != credentials["password"]:  # In production, use hashed passwords
+        logger.warning(f"Failed login attempt for email: {credentials['email']}")
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    logger.info(f"Successful login for user: {user.email} with role: {user.role}")
     
     # Create access token
     access_token = create_access_token(data={"sub": user.email, "user_id": user.id, "role": user.role})

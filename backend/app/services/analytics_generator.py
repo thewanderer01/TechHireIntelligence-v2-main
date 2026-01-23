@@ -34,22 +34,37 @@ class AnalyticsGenerator:
         return analytics
     
     def get_overview_stats(self) -> Dict:
-        # Count only students who have resumes uploaded by THIS USER (Placement Cell)
+        """Get overview statistics with strictly scoped metrics"""
+        
+        # 1. Total Students (Denominator)
+        # Count DISTINCT students who have resumes uploaded by THIS USER via BulkResume
+        # And ensure they have role="student"
         total_students = self.db.query(func.count(func.distinct(Resume.user_id)))\
             .join(BulkResume, Resume.bulk_upload_id == BulkResume.id)\
-            .filter(BulkResume.uploader_id == self.user_id)\
+            .join(User, Resume.user_id == User.id)\
+            .filter(
+                BulkResume.uploader_id == self.user_id,
+                User.role == "student"
+            )\
             .scalar() or 0
         
-        # Count placed students (only those with resumes) for THIS USER'S JOBS
+        # 2. Placed Students (Numerator)
+        # Count DISTINCT students placed in JOBS created by THIS USER
+        # Status must be "hired" or "offer_released"
         placed_students = self.db.query(func.count(func.distinct(Shortlist.student_id)))\
-            .join(Resume, Shortlist.student_id == Resume.user_id)\
             .join(JobDescription, Shortlist.job_description_id == JobDescription.id)\
             .filter(
-                func.lower(Shortlist.status).in_(["hired", "offer_released"]),
+                Shortlist.status.in_(["hired", "offer_released"]),
                 JobDescription.created_by == self.user_id
             )\
             .scalar() or 0
         
+        # 3. Placement Rate calculation
+        placement_rate = 0.0
+        if total_students > 0:
+            placement_rate = round((placed_students / total_students) * 100, 2)
+            
+        # Other stats (scoped to user)
         total_companies = self.db.query(Company).filter(Company.created_by == self.user_id).count() or 0
         
         active_jobs = self.db.query(JobDescription).filter(
@@ -62,10 +77,6 @@ class AnalyticsGenerator:
             .filter(JobDescription.created_by == self.user_id)\
             .count() or 0
         
-        placement_rate = 0
-        if total_students > 0:
-            placement_rate = round((placed_students / total_students) * 100, 1)
-        
         return {
             "total_students": total_students,
             "placed_students": placed_students,
@@ -73,7 +84,7 @@ class AnalyticsGenerator:
             "total_companies": total_companies,
             "active_jobs": active_jobs,
             "total_applications": total_applications,
-            "total_shortlisted": total_applications # Currently same as total_applications (shortlists)
+            "total_shortlisted": total_applications
         }
     
     def get_placement_trends(self, start_date: datetime, end_date: datetime) -> List[Dict]:
@@ -208,7 +219,10 @@ class AnalyticsGenerator:
             func.count(func.distinct(Resume.user_id)).label("total_students"),
             func.count(func.distinct(
                 case(
-                    (Shortlist.status.in_(["hired", "offer_released"]), 
+                    (and_(
+                        Shortlist.status.in_(["hired", "offer_released"]),
+                        JobDescription.created_by == self.user_id
+                     ), 
                      Shortlist.student_id),
                     else_=None
                 )
@@ -217,6 +231,8 @@ class AnalyticsGenerator:
             BulkResume, Resume.bulk_upload_id == BulkResume.id
         ).outerjoin(
             Shortlist, Shortlist.student_id == Resume.user_id
+        ).outerjoin(
+            JobDescription, Shortlist.job_description_id == JobDescription.id
         ).filter(
             Resume.branch.isnot(None),
             BulkResume.uploader_id == self.user_id

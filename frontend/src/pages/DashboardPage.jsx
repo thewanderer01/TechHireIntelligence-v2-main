@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   getAuth,
   getRoadmap,
@@ -10,6 +11,8 @@ import {
   getStudentRecommendations,
   getSkillBenchmark,
   getRoleFit,
+  getStudentOffers,
+  respondToOffer
 } from "../api";
 
 const ROLE_OPTIONS = [
@@ -22,6 +25,7 @@ const ROLE_OPTIONS = [
 
 export default function DashboardPage() {
   const auth = getAuth();
+  const navigate = useNavigate();
 
   const [targetRole, setTargetRole] = useState("full_stack_developer");
   const [roadmap, setRoadmap] = useState(null);
@@ -45,6 +49,10 @@ export default function DashboardPage() {
   const [roleFit, setRoleFit] = useState([]);
   const [loadingRoleFit, setLoadingRoleFit] = useState(false);
 
+  // Offers State
+  const [offers, setOffers] = useState([]);
+  const [loadingOffers, setLoadingOffers] = useState(false);
+
   // New state for user profile
   const [userProfile, setUserProfile] = useState({
     name: "",
@@ -61,7 +69,7 @@ export default function DashboardPage() {
         if (profile.skills) {
           setSkillsInput(profile.skills);
         }
-        
+
         // Set user profile data from API response
         if (profile.name || profile.email) {
           setUserProfile({
@@ -80,6 +88,13 @@ export default function DashboardPage() {
       } catch (err) {
         console.error("Error fetching resumes:", err);
       }
+
+      try {
+        const myOffers = await getStudentOffers();
+        setOffers(myOffers);
+      } catch (err) {
+        console.error("Error fetching offers:", err);
+      }
     }
 
     fetchProfileAndResumes();
@@ -88,14 +103,14 @@ export default function DashboardPage() {
   // Helper function to format resume analysis text
   const formatResumeAnalysis = (analysisText) => {
     if (!analysisText) return "No analysis available";
-    
+
     // Split into sentences and format
     const sentences = analysisText.split('. ').filter(s => s.trim());
-    
+
     return sentences.map((sentence, index) => (
       <div key={index} style={styles.analysisPoint}>
         <svg style={styles.analysisBullet} viewBox="0 0 24 24">
-          <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+          <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
         </svg>
         <span>{sentence.trim()}{sentence.endsWith('.') ? '' : '.'}</span>
       </div>
@@ -105,11 +120,11 @@ export default function DashboardPage() {
   // Helper function to extract key points from parsed text
   const extractKeyPoints = (parsedText) => {
     if (!parsedText) return [];
-    
+
     // Simple extraction logic - can be enhanced based on your data structure
     const points = [];
     const lines = parsedText.split('\n').filter(line => line.trim());
-    
+
     lines.forEach(line => {
       if (line.includes('•') || line.includes('-') || line.includes(':')) {
         points.push(line.trim());
@@ -118,7 +133,7 @@ export default function DashboardPage() {
         points.push(line.trim());
       }
     });
-    
+
     return points.slice(0, 10); // Return top 10 points
   };
 
@@ -167,64 +182,64 @@ export default function DashboardPage() {
       setError("Please choose a resume file first.");
       return;
     }
-    
+
     // Validate file type
     const validExtensions = [".pdf", ".doc", ".docx"];
     const fileExtension = resumeFile.name.substring(resumeFile.name.lastIndexOf('.')).toLowerCase();
-    
+
     if (!validExtensions.includes(fileExtension)) {
       setError("Please upload a PDF, DOC, or DOCX file.");
       return;
     }
-    
+
     // Validate file size (5MB)
     const maxSize = 5 * 1024 * 1024;
     if (resumeFile.size > maxSize) {
       setError("File size should be less than 5MB.");
       return;
     }
-    
+
     try {
       setUploadingResume(true);
-      
+
       console.log("Attempting to upload resume...");
-      
+
       // Method 1: Try direct fetch with FormData (most reliable)
       const formData = new FormData();
       formData.append("file", resumeFile);
-      
+
       const response = await fetch(`http://127.0.0.1:8000/api/v1/resume/upload/${auth.userId}`, {
         method: 'POST',
         body: formData,
         // Note: Don't set Content-Type header for FormData
         // Browser will set it automatically with boundary
       });
-      
+
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
         throw new Error(`Upload failed: ${response.status} ${response.statusText}`, { cause: errorData });
       }
-      
+
       const result = await response.json();
       console.log("Upload successful:", result);
-      
+
       // Refresh resume list
       const resList = await listResumes(auth.userId);
       setResumes(resList);
       setSelectedResumeDetail(null);
-      
+
       // Clear file input
       setResumeFile(null);
       const fileInput = document.getElementById("resume-upload");
       if (fileInput) fileInput.value = "";
-      
+
       showSuccess("Resume uploaded successfully!");
     } catch (err) {
       console.error("Upload error:", err);
-      
+
       // Try to parse the error for better message
       let errorMessage = "Failed to upload resume.";
-      
+
       if (err.cause?.detail) {
         errorMessage = err.cause.detail;
       } else if (err.message.includes("422")) {
@@ -234,7 +249,7 @@ export default function DashboardPage() {
       } else if (err.message.includes("Failed to fetch")) {
         errorMessage = "Network error. Please check your connection.";
       }
-      
+
       setError(errorMessage);
     } finally {
       setUploadingResume(false);
@@ -303,10 +318,23 @@ export default function DashboardPage() {
     }
   }
 
+  async function handleOfferResponse(offerId, response) {
+    if (!window.confirm(`Are you sure you want to ${response} this offer?`)) return;
+    try {
+      await respondToOffer(offerId, response);
+      showSuccess(`Offer ${response} successfully!`);
+      // Refresh
+      const myOffers = await getStudentOffers();
+      setOffers(myOffers);
+    } catch (error) {
+      setError("Failed to respond to offer");
+    }
+  }
+
   function showSuccess(message) {
     const existingMsg = document.querySelector('.success-toast');
     if (existingMsg) existingMsg.remove();
-    
+
     const successMsg = document.createElement("div");
     successMsg.className = "success-toast";
     successMsg.textContent = message;
@@ -356,7 +384,7 @@ export default function DashboardPage() {
             Welcome back! Track your skills, resumes, and career progress.
           </p>
         </div>
-        
+
         <div style={styles.headerRight}>
           <div style={styles.userBadge}>
             <div style={styles.avatar}>{getUserInitials()}</div>
@@ -371,7 +399,7 @@ export default function DashboardPage() {
           </div>
           <button style={styles.notificationButton}>
             <svg style={styles.bellIcon} viewBox="0 0 24 24">
-              <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>
+              <path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z" />
             </svg>
           </button>
         </div>
@@ -380,9 +408,46 @@ export default function DashboardPage() {
       {/* MAIN CONTENT GRID */}
       <div style={styles.mainGrid}>
         {/* LEFT SIDEBAR - REMOVED */}
-        
+
         {/* MAIN CONTENT */}
         <div style={styles.mainContent}>
+
+          {/* OFFERS SECTION - High Priority */}
+          {offers.length > 0 && (
+            <div style={{ ...styles.card, border: '1px solid #10b981', backgroundColor: '#f0fdf4' }}>
+              <div style={styles.cardHeader}>
+                <h2 style={{ ...styles.cardTitle, color: '#047857' }}>🎉 Job Offers</h2>
+                <div style={{ ...styles.cardBadge, backgroundColor: '#10b981', color: 'white' }}>Action Required</div>
+              </div>
+              <div style={{ display: 'grid', gap: '16px' }}>
+                {offers.map(offer => (
+                  <div key={offer.id} style={{ backgroundColor: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 'bold' }}>{offer.job_title}</h3>
+                      <p style={{ margin: '4px 0', color: '#4b5563' }}>{offer.company_name}</p>
+                      <div style={{ display: 'flex', gap: '12px', fontSize: '14px', marginTop: '8px' }}>
+                        <span style={{ fontWeight: '600' }}>💰 {offer.annual_salary}</span>
+                        <span>📅 Join: {new Date(offer.joining_date).toLocaleDateString()}</span>
+                      </div>
+                      {offer.notes && <p style={{ fontSize: '13px', color: '#6b7280', marginTop: '8px', fontStyle: 'italic' }}>"{offer.notes}"</p>}
+                    </div>
+
+                    {offer.status === 'issued' ? (
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button onClick={() => handleOfferResponse(offer.id, 'accepted')} style={{ padding: '8px 16px', backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: '600' }}>Accept</button>
+                        <button onClick={() => handleOfferResponse(offer.id, 'rejected')} style={{ padding: '8px 16px', backgroundColor: '#white', color: '#ef4444', border: '1px solid #ef4444', borderRadius: '4px', cursor: 'pointer', fontWeight: '600' }}>Decline</button>
+                      </div>
+                    ) : (
+                      <div style={{ padding: '6px 12px', borderRadius: '20px', backgroundColor: offer.status === 'accepted' ? '#10b981' : '#ef4444', color: 'white', fontWeight: 'bold', fontSize: '12px' }}>
+                        {offer.status.toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* MY SKILLS SECTION WITH STATS */}
           <div style={styles.card}>
             <div style={styles.skillsHeader}>
@@ -390,7 +455,7 @@ export default function DashboardPage() {
                 <h2 style={styles.cardTitle}>My Skills Inventory</h2>
                 <div style={styles.cardBadge}>Last updated: Today</div>
               </div>
-              
+
               {/* QUICK STATS - MOVED HERE */}
               <div style={styles.statsCard}>
                 <div style={styles.statItem}>
@@ -413,7 +478,7 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
-            
+
             <textarea
               rows={4}
               style={styles.textArea}
@@ -430,7 +495,7 @@ export default function DashboardPage() {
                 {savingSkills ? (
                   <>
                     <svg style={styles.spinner} viewBox="0 0 24 24">
-                      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" strokeDasharray="31.4 31.4"/>
+                      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" strokeDasharray="31.4 31.4" />
                     </svg>
                     Saving...
                   </>
@@ -448,7 +513,7 @@ export default function DashboardPage() {
               <h2 style={styles.cardTitle}>Resume Manager</h2>
               <div style={styles.cardBadge}>{resumes.length} uploaded</div>
             </div>
-            
+
             <div style={styles.uploadSection}>
               <input
                 type="file"
@@ -460,7 +525,7 @@ export default function DashboardPage() {
               <div style={styles.uploadArea}>
                 <label htmlFor="resume-upload" style={styles.uploadLabel}>
                   <svg style={styles.uploadIcon} viewBox="0 0 24 24">
-                    <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/>
+                    <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z" />
                   </svg>
                   <div style={styles.uploadText}>
                     <div style={styles.uploadTitle}>
@@ -488,8 +553,8 @@ export default function DashboardPage() {
                   <div key={r.id} style={styles.resumeItem}>
                     <div style={styles.resumeIcon}>
                       <svg viewBox="0 0 24 24" style={styles.fileIcon}>
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
                       </svg>
                     </div>
                     <div style={styles.resumeInfo}>
@@ -517,12 +582,12 @@ export default function DashboardPage() {
                     ATS Score: <strong>{selectedResumeDetail.ats_score || 'N/A'}</strong>
                   </div>
                 </div>
-                
+
                 {/* Summary Section */}
                 <div style={styles.summarySection}>
                   <h4 style={styles.summaryTitle}>
                     <svg style={styles.summaryIcon} viewBox="0 0 24 24">
-                      <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z"/>
+                      <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z" />
                     </svg>
                     Quick Summary
                   </h4>
@@ -534,9 +599,9 @@ export default function DashboardPage() {
                     <div style={styles.summaryItem}>
                       <span style={styles.summaryLabel}>ATS Compatibility:</span>
                       <span style={styles.summaryValue}>
-                        {selectedResumeDetail.ats_score >= 80 ? 'Excellent' : 
-                         selectedResumeDetail.ats_score >= 60 ? 'Good' : 
-                         selectedResumeDetail.ats_score >= 40 ? 'Fair' : 'Needs Improvement'}
+                        {selectedResumeDetail.ats_score >= 80 ? 'Excellent' :
+                          selectedResumeDetail.ats_score >= 60 ? 'Good' :
+                            selectedResumeDetail.ats_score >= 40 ? 'Fair' : 'Needs Improvement'}
                       </span>
                     </div>
                   </div>
@@ -547,7 +612,7 @@ export default function DashboardPage() {
                   <div style={styles.skillsSection}>
                     <h4 style={styles.sectionTitle}>
                       <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                        <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                        <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
                       </svg>
                       Detected Skills ({selectedResumeDetail.skills.length})
                     </h4>
@@ -564,7 +629,7 @@ export default function DashboardPage() {
                   <div style={styles.keyPointsSection}>
                     <h4 style={styles.sectionTitle}>
                       <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                        <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+                        <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
                       </svg>
                       Key Highlights
                     </h4>
@@ -572,7 +637,7 @@ export default function DashboardPage() {
                       {extractKeyPoints(selectedResumeDetail.parsed_text_preview).map((point, idx) => (
                         <div key={idx} style={styles.keyPoint}>
                           <svg style={styles.bulletIcon} viewBox="0 0 24 24">
-                            <circle cx="12" cy="12" r="4"/>
+                            <circle cx="12" cy="12" r="4" />
                           </svg>
                           <span>{point}</span>
                         </div>
@@ -586,7 +651,7 @@ export default function DashboardPage() {
                   <div style={styles.analysisSection}>
                     <h4 style={styles.sectionTitle}>
                       <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
+                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" />
                       </svg>
                       Detailed Analysis
                     </h4>
@@ -602,7 +667,7 @@ export default function DashboardPage() {
                     <details style={styles.details}>
                       <summary style={styles.summary}>
                         <svg style={styles.chevronIcon} viewBox="0 0 24 24">
-                          <path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/>
+                          <path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z" />
                         </svg>
                         View Full Parsed Text
                       </summary>
@@ -616,13 +681,15 @@ export default function DashboardPage() {
             )}
           </div>
 
+
+
           {/* ROADMAP GENERATOR */}
           <div style={styles.card}>
             <div style={styles.cardHeader}>
               <h2 style={styles.cardTitle}>Personalized Career Roadmap</h2>
               <div style={styles.cardBadge}>AI Powered</div>
             </div>
-            
+
             <div style={styles.roleSelector}>
               <select
                 value={targetRole}
@@ -684,7 +751,7 @@ export default function DashboardPage() {
                         {roadmap.roadmap[period].map((task, i) => (
                           <li key={i} style={styles.phaseItem}>
                             <svg style={styles.checkIcon} viewBox="0 0 24 24">
-                              <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                              <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
                             </svg>
                             {task}
                           </li>
@@ -714,14 +781,14 @@ export default function DashboardPage() {
                   {loadingRecs ? (
                     <>
                       <svg style={styles.spinner} viewBox="0 0 24 24">
-                        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" strokeDasharray="31.4 31.4"/>
+                        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" strokeDasharray="31.4 31.4" />
                       </svg>
                       Analyzing...
                     </>
                   ) : 'Get Recommendations'}
                 </button>
               </div>
-              
+
               {recommendations ? (
                 <div style={styles.recommendationsContent}>
                   {/* Priority Skills Section */}
@@ -730,7 +797,7 @@ export default function DashboardPage() {
                       <div style={styles.sectionHeader}>
                         <div style={styles.iconCircle} className="skills">
                           <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                            <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                            <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
                           </svg>
                         </div>
                         <div>
@@ -743,7 +810,7 @@ export default function DashboardPage() {
                           <div key={idx} style={styles.skillCard}>
                             <div style={styles.skillCardHeader}>
                               <svg style={styles.skillIcon} viewBox="0 0 24 24">
-                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
                               </svg>
                               <span style={styles.skillName}>{skill}</span>
                             </div>
@@ -758,14 +825,14 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   )}
-                  
+
                   {/* Projects Section */}
                   {recommendations.recommended_projects && recommendations.recommended_projects.length > 0 && (
                     <div style={styles.recommendationSection}>
                       <div style={styles.sectionHeader}>
                         <div style={styles.iconCircle} className="projects">
                           <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                            <path d="M3 3v18h18V3H3zm16 16H5V5h14v14zM11 7h2v2h-2V7zm0 4h2v2h-2v-2zm0 4h2v2h-2v-2z"/>
+                            <path d="M3 3v18h18V3H3zm16 16H5V5h14v14zM11 7h2v2h-2V7zm0 4h2v2h-2v-2zm0 4h2v2h-2v-2z" />
                           </svg>
                         </div>
                         <div>
@@ -789,14 +856,14 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   )}
-                  
+
                   {/* Certifications Section */}
                   {recommendations.recommended_certifications && recommendations.recommended_certifications.length > 0 && (
                     <div style={styles.recommendationSection}>
                       <div style={styles.sectionHeader}>
                         <div style={styles.iconCircle} className="certifications">
                           <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z"/>
+                            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z" />
                           </svg>
                         </div>
                         <div>
@@ -817,24 +884,24 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   )}
-                  
+
                   {/* No Recommendations State */}
                   {(!recommendations.missing_skills || recommendations.missing_skills.length === 0) &&
-                   (!recommendations.recommended_projects || recommendations.recommended_projects.length === 0) &&
-                   (!recommendations.recommended_certifications || recommendations.recommended_certifications.length === 0) && (
-                    <div style={styles.emptyState}>
-                      <svg style={styles.emptyStateIcon} viewBox="0 0 24 24">
-                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
-                      </svg>
-                      <h4>No recommendations yet</h4>
-                      <p>Update your skills profile to get personalized recommendations</p>
-                    </div>
-                  )}
+                    (!recommendations.recommended_projects || recommendations.recommended_projects.length === 0) &&
+                    (!recommendations.recommended_certifications || recommendations.recommended_certifications.length === 0) && (
+                      <div style={styles.emptyState}>
+                        <svg style={styles.emptyStateIcon} viewBox="0 0 24 24">
+                          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" />
+                        </svg>
+                        <h4>No recommendations yet</h4>
+                        <p>Update your skills profile to get personalized recommendations</p>
+                      </div>
+                    )}
                 </div>
               ) : (
                 <div style={styles.recommendationsPlaceholder}>
                   <svg style={styles.placeholderIcon} viewBox="0 0 24 24">
-                    <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z"/>
+                    <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z" />
                   </svg>
                   <h4>AI-Powered Insights Await</h4>
                   <p>Click "Get Recommendations" to receive personalized career guidance based on your profile</p>
@@ -857,14 +924,14 @@ export default function DashboardPage() {
                   {loadingBenchmark ? (
                     <>
                       <svg style={styles.spinner} viewBox="0 0 24 24">
-                        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" strokeDasharray="31.4 31.4"/>
+                        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" strokeDasharray="31.4 31.4" />
                       </svg>
                       Analyzing...
                     </>
                   ) : 'Analyze Readiness'}
                 </button>
               </div>
-              
+
               {benchmark ? (
                 <div style={styles.recommendationsContent}>
                   {/* Readiness Score Section */}
@@ -872,7 +939,7 @@ export default function DashboardPage() {
                     <div style={styles.sectionHeader}>
                       <div style={styles.iconCircle} className="readiness">
                         <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
                         </svg>
                       </div>
                       <div>
@@ -895,14 +962,14 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   </div>
-                  
+
                   {/* Matched Skills Section */}
                   {benchmark.matched_skills && benchmark.matched_skills.length > 0 && (
                     <div style={styles.recommendationSection}>
                       <div style={styles.sectionHeader}>
                         <div style={styles.iconCircle} className="matched">
                           <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                            <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                            <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
                           </svg>
                         </div>
                         <div>
@@ -917,14 +984,14 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   )}
-                  
+
                   {/* Missing Skills Section */}
                   {benchmark.missing_skills && benchmark.missing_skills.length > 0 && (
                     <div style={styles.recommendationSection}>
                       <div style={styles.sectionHeader}>
                         <div style={styles.iconCircle} className="missing">
                           <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                            <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+                            <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
                           </svg>
                         </div>
                         <div>
@@ -952,7 +1019,7 @@ export default function DashboardPage() {
               ) : (
                 <div style={styles.recommendationsPlaceholder}>
                   <svg style={styles.placeholderIcon} viewBox="0 0 24 24">
-                    <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z"/>
+                    <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z" />
                   </svg>
                   <h4>Market Readiness Analysis</h4>
                   <p>Click "Analyze Readiness" to see how prepared you are for current market demands</p>
@@ -975,14 +1042,14 @@ export default function DashboardPage() {
                   {loadingRoleFit ? (
                     <>
                       <svg style={styles.spinner} viewBox="0 0 24 24">
-                        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" strokeDasharray="31.4 31.4"/>
+                        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" strokeDasharray="31.4 31.4" />
                       </svg>
                       Analyzing...
                     </>
                   ) : 'Find Suitable Roles'}
                 </button>
               </div>
-              
+
               {roleFit.length > 0 ? (
                 <div style={styles.recommendationsContent}>
                   {/* Top Matched Roles Section */}
@@ -990,7 +1057,7 @@ export default function DashboardPage() {
                     <div style={styles.sectionHeader}>
                       <div style={styles.iconCircle} className="roles">
                         <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                          <path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"/>
+                          <path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z" />
                         </svg>
                       </div>
                       <div>
@@ -1007,12 +1074,12 @@ export default function DashboardPage() {
                               <h5 style={styles.roleTitle}>{role.role.replaceAll("_", " ")}</h5>
                               <div style={styles.roleMatch}>
                                 <div style={styles.matchBar}>
-                                  <div 
+                                  <div
                                     style={{
                                       ...styles.matchFill,
                                       width: `${role.match_percentage}%`,
-                                      backgroundColor: role.match_percentage >= 80 ? '#10b981' : 
-                                                     role.match_percentage >= 60 ? '#f59e0b' : '#ef4444'
+                                      backgroundColor: role.match_percentage >= 80 ? '#10b981' :
+                                        role.match_percentage >= 60 ? '#f59e0b' : '#ef4444'
                                     }}
                                   ></div>
                                 </div>
@@ -1020,23 +1087,23 @@ export default function DashboardPage() {
                               </div>
                             </div>
                           </div>
-                          
+
                           {/* Skills Summary */}
                           <div style={styles.roleSkillsSummary}>
                             <div style={styles.skillSummaryItem}>
                               <svg style={styles.summaryIconSmall} viewBox="0 0 24 24">
-                                <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                                <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
                               </svg>
                               <span>{role.matched_skills?.length || 0} skills matched</span>
                             </div>
                             <div style={styles.skillSummaryItem}>
                               <svg style={styles.summaryIconSmall} viewBox="0 0 24 24">
-                                <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+                                <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
                               </svg>
                               <span>{role.missing_skills?.length || 0} skills to learn</span>
                             </div>
                           </div>
-                          
+
                           {/* Skills Preview */}
                           {role.matched_skills && role.matched_skills.length > 0 && (
                             <div style={styles.roleSkillsPreview}>
@@ -1055,13 +1122,13 @@ export default function DashboardPage() {
                       ))}
                     </div>
                   </div>
-                  
+
                   {/* Role Comparison Summary */}
                   <div style={styles.recommendationSection}>
                     <div style={styles.sectionHeader}>
                       <div style={styles.iconCircle} className="comparison">
                         <svg style={styles.sectionIcon} viewBox="0 0 24 24">
-                          <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z"/>
+                          <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z" />
                         </svg>
                       </div>
                       <div>
@@ -1096,7 +1163,7 @@ export default function DashboardPage() {
               ) : (
                 <div style={styles.recommendationsPlaceholder}>
                   <svg style={styles.placeholderIcon} viewBox="0 0 24 24">
-                    <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z"/>
+                    <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7H7zm4-3h2v10h-2zm4-3h2v13h-2z" />
                   </svg>
                   <h4>Role Suitability Analysis</h4>
                   <p>Click "Find Suitable Roles" to discover roles that best match your skills and experience</p>
@@ -1145,7 +1212,7 @@ export default function DashboardPage() {
             style={styles.logoutButton}
           >
             <svg style={styles.logoutIcon} viewBox="0 0 24 24">
-              <path d="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/>
+              <path d="M10.09 15.59L11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5c-1.11 0-2 .9-2 2v4h2V5h14v14H5v-4H3v4c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" />
             </svg>
             Logout
           </button>
@@ -1156,7 +1223,7 @@ export default function DashboardPage() {
       {error && (
         <div style={styles.errorToast}>
           <svg style={styles.errorIcon} viewBox="0 0 24 24">
-            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v6z"/>
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v6z" />
           </svg>
           <span style={styles.errorText}>{error}</span>
           <button onClick={() => setError("")} style={styles.toastClose}>

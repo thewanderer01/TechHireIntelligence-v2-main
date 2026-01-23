@@ -45,7 +45,7 @@ export default function LoginPage() {
       if (res.role === "placement_cell") {
         navigate("/placement-dashboard", { replace: true });
       } else if (res.role === "recruiter") {
-        navigate("/recruiter-dashboard", { replace: true });
+        navigate("/recruiter/dashboard", { replace: true });
       } else if (res.role === "student" || res.role === "job_seeker") {
         navigate("/dashboard", { replace: true });
       } else {

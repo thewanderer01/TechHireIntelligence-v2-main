@@ -1,13 +1,20 @@
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+import os
 
-from app.api.v1 import auth, student, resume, interview, placement  # Add placement
+from app.api.v1 import auth, student, resume, interview, placement, recruiter, public
 from app.core.database import Base, engine
 
 app = FastAPI(
     title="TechHire Intelligence API",
     version="1.0.0"
 )
+
+# Ensure uploads directory exists
+os.makedirs("uploads", exist_ok=True)
+# Mount static files
+app.mount("/static", StaticFiles(directory="uploads"), name="static")
 
 # CORS configuration
 origins = [
@@ -39,4 +46,6 @@ app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(student.router, prefix="/api/v1/student", tags=["student"])
 app.include_router(resume.router, prefix="/api/v1/resume", tags=["resume"])
 app.include_router(interview.router, prefix="/api/v1/interview", tags=["interview"])
-app.include_router(placement.router, prefix="/api/v1/placement", tags=["placement"])  # Add this line
+app.include_router(placement.router, prefix="/api/v1/placement", tags=["placement"])
+app.include_router(recruiter.router, prefix="/api/v1/recruiter", tags=["recruiter"])
+app.include_router(public.router, prefix="/api/v1/public", tags=["public"])
