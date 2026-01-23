@@ -1,0 +1,41 @@
+/* =========================================
+   Tailwind Base, Components, Utilities
+   ========================================= */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* =========================================
+   Global Styles (Optional)
+   Customize your global typography and colors
+   ========================================= */
+:root {
+  font-family: 'Inter', system-ui, Avenir, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+
+  color-scheme: light dark;
+}
+
+body {
+  @apply bg-gray-50 text-gray-900 min-h-screen;
+  margin: 0;
+  min-width: 320px;
+}
+
+/* =========================================
+   Example overrides
+   You can use Tailwind @apply to style elements
+   ========================================= */
+a {
+  @apply text-blue-600 hover:text-blue-800 no-underline;
+}
+
+button {
+  @apply bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600;
+}
+
+/* Utility classes for common elements */
+.container {
+  @apply max-w-7xl mx-auto px-4;
+}

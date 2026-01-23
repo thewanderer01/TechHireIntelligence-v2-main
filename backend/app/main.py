@@ -1,0 +1,42 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.v1 import auth, student, resume, interview, placement  # Add placement
+from app.core.database import Base, engine
+
+app = FastAPI(
+    title="TechHire Intelligence API",
+    version="1.0.0"
+)
+
+# CORS configuration
+origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Create tables (dev mode)
+Base.metadata.create_all(bind=engine)
+
+@app.get("/")
+def read_root():
+    return {"message": "TechHire Intelligence Backend is running 🚀"}
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+# Routers
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
+app.include_router(student.router, prefix="/api/v1/student", tags=["student"])
+app.include_router(resume.router, prefix="/api/v1/resume", tags=["resume"])
+app.include_router(interview.router, prefix="/api/v1/interview", tags=["interview"])
+app.include_router(placement.router, prefix="/api/v1/placement", tags=["placement"])  # Add this line
