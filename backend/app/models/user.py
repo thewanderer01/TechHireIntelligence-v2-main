@@ -32,3 +32,4 @@ class User(Base):
     # Recruiter Module Relationships
     job_applications = relationship("JobApplication", back_populates="student") # For students
     interviews = relationship("Interview", back_populates="recruiter") # For recruiters
+    interview_questions = relationship("InterviewQuestion", back_populates="recruiter", cascade="all, delete-orphan")

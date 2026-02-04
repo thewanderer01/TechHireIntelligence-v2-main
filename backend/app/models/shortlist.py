@@ -30,8 +30,10 @@ class Shortlist(Base):
     # Forwarding Details
     forwarded_to_recruiter = Column(Boolean, default=False)
     forwarded_at = Column(DateTime, nullable=True)
+    forwarded_company_name = Column(String(255), nullable=True)
     recruiter_viewed = Column(Boolean, default=False)
     recruiter_viewed_at = Column(DateTime, nullable=True)
+    placement_confirmed_at = Column(DateTime, nullable=True)
     
     # Timeline
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)

@@ -584,7 +584,7 @@ export default function PlacementDashboardPage() {
 
       {/* Tabs Navigation */}
       <nav style={styles.tabs}>
-        {["dashboard", "resumes", "companies", "jobs", "shortlists", "analytics", "bulk-upload", "add-company"].map(tab => (
+        {["dashboard", "resumes", "companies", "jobs", "shortlists", "forwarded", "analytics", "bulk-upload", "add-company"].map(tab => (
           <button
             key={tab}
             type="button"
@@ -690,6 +690,14 @@ export default function PlacementDashboardPage() {
         {activeTab === "shortlists" && (
           <ShortlistsTab
             jobs={jobs}
+            onRefresh={loadDashboardData}
+            api={api}
+          />
+        )}
+        {activeTab === "forwarded" && (
+          <ForwardedTab
+            jobs={jobs}
+            api={api}
             onRefresh={loadDashboardData}
           />
         )}
@@ -1980,8 +1988,8 @@ const JobsTab = ({ jobs, companies, onCreateTestJob, onAddJob, onDeleteJob, onRe
   );
 };
 
-// Shortlists Tab Component
-const ShortlistsTab = ({ jobs, onRefresh }) => {
+// Shortlists Tab Component - UPDATED
+const ShortlistsTab = ({ jobs, onRefresh, api }) => {
   const [shortlists, setShortlists] = useState([]);
   const [selectedJob, setSelectedJob] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -2008,9 +2016,9 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
 
       const allShortlists = [];
 
-      // First, get all jobs
-      const jobsResponse = await api.get("/placement/job-descriptions/");
-      const jobsList = jobsResponse.data || [];
+      // First, get all jobs if not passed (though usually passed prop)
+      // Using props.jobs is better but let's be safe
+      const jobsList = jobs.length > 0 ? jobs : (await api.get("/placement/job-descriptions/")).data;
 
       // Fetch shortlists for each job
       for (const job of jobsList) {
@@ -2029,7 +2037,7 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
           allShortlists.push(...enrichedShortlists);
         } catch (err) {
           // Job might not have shortlists yet
-          console.log(`No shortlists for job ${job.id}:`, err.message);
+          // console.log(`No shortlists for job ${job.id}:`, err.message);
         }
       }
 
@@ -2082,6 +2090,7 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
         } else {
           fetchAllShortlists();
         }
+        onRefresh(); // Update main dashboard counts
       }, 1000);
 
     } catch (error) {
@@ -2106,6 +2115,7 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
       } else {
         fetchAllShortlists();
       }
+      onRefresh(); // Update main dashboard counts
     } catch (error) {
       console.error("Error approving shortlist:", error);
       alert("Failed to approve shortlist: " + (error.response?.data?.detail || error.message));
@@ -2115,16 +2125,19 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
   };
 
   const handleForwardToRecruiter = async (shortlistId) => {
-    try {
-      if (!window.confirm("Are you sure you want to forward this resume to the recruiter?")) {
-        return;
-      }
+    const companyName = prompt("Enter the Company Name you are forwarding to:");
+    if (!companyName) return; // Cancelled
 
+    if (!window.confirm(`Are you sure you want to forward this resume to "${companyName}"? This will move the candidate to the 'Forwarded' tab.`)) {
+      return;
+    }
+
+    try {
       setLoading(true);
 
-      await api.post(`/placement/shortlists/${shortlistId}/forward`);
+      await api.post(`/placement/shortlists/${shortlistId}/forward`, { company_name: companyName });
 
-      alert("Resume forwarded to recruiter successfully!");
+      alert("Resume forwarded to recruiter successfully! Candidate moved to Forwarded tab.");
 
       // Refresh data
       if (selectedJob) {
@@ -2132,6 +2145,7 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
       } else {
         fetchAllShortlists();
       }
+      onRefresh(); // Update overview and other tabs
     } catch (error) {
       console.error("Error forwarding to recruiter:", error);
       alert("Failed to forward to recruiter: " + (error.response?.data?.detail || error.message));
@@ -2149,7 +2163,12 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
     }
   };
 
+  // FILTERING LOGIC - EXCLUDE FORWARDED/PLACED
   const filteredShortlists = shortlists.filter(shortlist => {
+    // CRITICAL: Exclude forwarded, placed, hired statuses
+    if (['forwarded', 'placed', 'hired'].includes(shortlist.status)) return false;
+    if (shortlist.forwarded_to_recruiter) return false;
+
     // Filter by search term
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
@@ -2162,7 +2181,7 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
       if (!matchesSearch) return false;
     }
 
-    // Filter by status
+    // Filter by status dropdown
     if (filterStatus && shortlist.status !== filterStatus) {
       return false;
     }
@@ -2173,7 +2192,6 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
   const getStatusBadgeColor = (status) => {
     switch (status) {
       case "approved": return "#10b981";
-      case "forwarded": return "#3b82f6";
       case "pending": return "#f59e0b";
       case "rejected": return "#ef4444";
       default: return "#6b7280";
@@ -2193,7 +2211,7 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <h2>Shortlisted Candidates</h2>
+        <h2>Shortlisted Candidates (Pending/Approved)</h2>
         <div style={{ display: 'flex', gap: '12px' }}>
           <button
             type="button"
@@ -2281,7 +2299,6 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
               <option value="">All Statuses</option>
               <option value="pending">Pending</option>
               <option value="approved">Approved</option>
-              <option value="forwarded">Forwarded</option>
               <option value="rejected">Rejected</option>
             </select>
           </div>
@@ -2323,7 +2340,7 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
       </div>
 
       {/* Shortlists Table */}
-      {loading ? (
+      {loading && !shortlists.length ? (
         <div style={{ textAlign: 'center', padding: '48px' }}>
           <div style={styles.loadingSpinner}></div>
           <p>Loading shortlists...</p>
@@ -2419,11 +2436,6 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
                       }}>
                         {shortlist.status || 'pending'}
                       </span>
-                      {shortlist.forwarded_to_recruiter && (
-                        <div style={{ fontSize: '12px', color: '#3b82f6', marginTop: '4px' }}>
-                          ✓ Forwarded
-                        </div>
-                      )}
                     </td>
 
                     <td style={styles.tableTd}>
@@ -2437,11 +2449,6 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
 
                     <td style={styles.tableTd}>
                       {formatDate(shortlist.created_at)}
-                      {shortlist.updated_at && shortlist.updated_at !== shortlist.created_at && (
-                        <div style={{ fontSize: '11px', color: '#6b7280' }}>
-                          Updated: {new Date(shortlist.updated_at).toLocaleDateString()}
-                        </div>
-                      )}
                     </td>
 
                     <td style={styles.tableTd}>
@@ -2488,41 +2495,146 @@ const ShortlistsTab = ({ jobs, onRefresh }) => {
               </tbody>
             </table>
           </div>
-
-          {/* Summary Stats */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-            gap: '16px',
-            marginTop: '24px'
-          }}>
-            <div style={{ backgroundColor: '#f0f7ff', padding: '16px', borderRadius: '8px' }}>
-              <h4 style={{ marginTop: 0, fontSize: '14px' }}>Average Match Score</h4>
-              <p style={{ fontSize: '24px', fontWeight: 'bold', color: '#0077b5' }}>
-                {filteredShortlists.length > 0
-                  ? Math.round(filteredShortlists.reduce((sum, s) => sum + (s.overall_score || 0), 0) / filteredShortlists.length)
-                  : 0}%
-              </p>
-            </div>
-
-            <div style={{ backgroundColor: '#f0f7ff', padding: '16px', borderRadius: '8px' }}>
-              <h4 style={{ marginTop: 0, fontSize: '14px' }}>Status Distribution</h4>
-              <div style={{ fontSize: '14px' }}>
-                <div>Approved: {filteredShortlists.filter(s => s.status === 'approved').length}</div>
-                <div>Pending: {filteredShortlists.filter(s => s.status === 'pending').length}</div>
-                <div>Forwarded: {filteredShortlists.filter(s => s.status === 'forwarded' || s.forwarded_to_recruiter).length}</div>
-              </div>
-            </div>
-
-            <div style={{ backgroundColor: '#f0f7ff', padding: '16px', borderRadius: '8px' }}>
-              <h4 style={{ marginTop: 0, fontSize: '14px' }}>High Potential</h4>
-              <p style={{ fontSize: '24px', fontWeight: 'bold', color: '#10b981' }}>
-                {filteredShortlists.filter(s => (s.overall_score || 0) >= 80).length}
-              </p>
-              <div style={{ fontSize: '12px', color: '#6b7280' }}>Candidates with ≥80% match</div>
-            </div>
-          </div>
         </>
+      )}
+    </div>
+  );
+};
+
+// Forwarded Tab Component (NEW)
+const ForwardedTab = ({ jobs, api, onRefresh }) => {
+  const [forwardedList, setForwardedList] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetchForwardedCandidates();
+  }, []);
+
+  const fetchForwardedCandidates = async () => {
+    try {
+      setLoading(true);
+      setError("");
+
+      const allForwarded = [];
+      const jobsList = jobs.length > 0 ? jobs : (await api.get("/placement/job-descriptions/")).data;
+
+      for (const job of jobsList) {
+        try {
+          const response = await api.get(`/placement/shortlists/${job.id}?status=forwarded`);
+          const list = Array.isArray(response.data) ? response.data : [];
+
+          const enriched = list.map(item => ({
+            ...item,
+            job_title: job.job_title,
+            company_name: job.company_name
+          }));
+
+          allForwarded.push(...enriched);
+        } catch (err) {
+          // ignore
+        }
+      }
+
+      setForwardedList(allForwarded);
+    } catch (err) {
+      console.error("Error fetching forwarded list:", err);
+      setError("Failed to load forwarded candidates");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleMarkAsPlaced = async (shortlistId, studentName) => {
+    if (!window.confirm(`Confirm placement for ${studentName}? This will move the candidate to 'Placed Students' history.`)) {
+      return;
+    }
+
+    try {
+      await api.post(`/placement/shortlists/${shortlistId}/place`, {});
+      alert("Candidate marked as Placed!");
+      fetchForwardedCandidates();
+      onRefresh();
+    } catch (err) {
+      alert("Failed to mark as placed: " + err.message);
+    }
+  };
+
+  const formatDate = (dateString) => {
+    if (!dateString) return "N/A";
+    try {
+      return new Date(dateString).toLocaleDateString() + " " +
+        new Date(dateString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return dateString;
+    }
+  };
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+        <h2>Forwarded to Recruiter ({forwardedList.length})</h2>
+        <button
+          type="button"
+          style={styles.secondaryButton}
+          onClick={fetchForwardedCandidates}
+          disabled={loading}
+        >
+          🔄 Refresh
+        </button>
+      </div>
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '48px' }}>
+          <div style={styles.loadingSpinner}></div>
+          <p>Loading forwarded candidates...</p>
+        </div>
+      ) : forwardedList.length === 0 ? (
+        <div style={{ backgroundColor: 'white', padding: '32px', borderRadius: '12px', textAlign: 'center' }}>
+          <p>No candidates currently forwarded.</p>
+        </div>
+      ) : (
+        <div style={styles.tableContainer}>
+          <table style={styles.table}>
+            <thead>
+              <tr>
+                <th style={styles.tableTh}>Candidate</th>
+                <th style={styles.tableTh}>Forwarded To</th>
+                <th style={styles.tableTh}>Job Role</th>
+                <th style={styles.tableTh}>Forwarded Date</th>
+                <th style={styles.tableTh}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {forwardedList.map(item => (
+                <tr key={item.id}>
+                  <td style={styles.tableTd}>
+                    <strong>{item.student_name}</strong>
+                    <div style={{ fontSize: '12px', color: '#666' }}>ID: {item.resume_id}</div>
+                  </td>
+                  <td style={styles.tableTd}>
+                    <strong>{item.forwarded_company_name || "Unknown Company"}</strong>
+                  </td>
+                  <td style={styles.tableTd}>
+                    {item.job_title}
+                    <div style={{ fontSize: '12px', color: '#666' }}>{item.company_name}</div>
+                  </td>
+                  <td style={styles.tableTd}>
+                    {formatDate(item.forwarded_at)}
+                  </td>
+                  <td style={styles.tableTd}>
+                    <button
+                      style={styles.successButton}
+                      onClick={() => handleMarkAsPlaced(item.id, item.student_name)}
+                    >
+                      Mark as Placed
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

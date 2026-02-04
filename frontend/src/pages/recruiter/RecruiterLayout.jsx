@@ -1,20 +1,17 @@
 import React from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import RecruiterProfileMenu from '../../components/recruiter/RecruiterProfileMenu';
 
 const RecruiterLayout = () => {
     const navigate = useNavigate();
 
-    const handleLogout = () => {
-        localStorage.removeItem('token');
-        localStorage.removeItem('role');
-        navigate('/login');
-    };
 
     const navItems = [
         { path: '/recruiter/dashboard', label: '📊 Dashboard' },
         { path: '/recruiter/jobs', label: '💼 Jobs' },
         { path: '/recruiter/candidates', label: '👥 Candidates' },
         { path: '/recruiter/interviews', label: '📅 Interviews' },
+        { path: '/recruiter/question-bank', label: '📖 Question Bank' },
         { path: '/recruiter/offers', label: '📜 Offers' },
     ];
 
@@ -54,31 +51,29 @@ const RecruiterLayout = () => {
                         </NavLink>
                     ))}
                 </nav>
+            </div>
 
-                <div style={{ padding: '24px', borderTop: '1px solid #e5e7eb' }}>
-                    <button
-                        onClick={handleLogout}
-                        style={{
-                            width: '100%',
-                            padding: '10px',
-                            backgroundColor: '#fee2e2',
-                            color: '#ef4444',
-                            border: 'none',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                            fontWeight: '600'
-                        }}
-                    >
-                        🚪 Logout
-                    </button>
+            {/* Main Content Area */}
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                {/* Top Header */}
+                <div style={{
+                    height: '64px',
+                    backgroundColor: '#ffffff',
+                    borderBottom: '1px solid #e5e7eb',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    padding: '0 32px'
+                }}>
+                    <RecruiterProfileMenu />
+                </div>
+
+                {/* Page Content */}
+                <div style={{ flex: 1, padding: '32px', overflowY: 'auto' }}>
+                    <Outlet />
                 </div>
             </div>
-
-            {/* Main Content */}
-            <div style={{ flex: 1, padding: '32px', overflowY: 'auto' }}>
-                <Outlet />
-            </div>
-        </div>
+        </div >
     );
 };
 

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.user import User
-from app.core.auth import create_access_token, verify_password
+from app.core.auth import create_access_token, verify_password, get_password_hash
 
 import logging
 
@@ -21,11 +21,11 @@ async def register(user_data: dict, db: Session = Depends(get_db)):
     if user_data.get("role") not in valid_roles:
         raise HTTPException(status_code=400, detail="Invalid role")
     
-    # Create user
+    # Create user with hashed password
     user = User(
         name=user_data["name"],
         email=user_data["email"],
-        password=user_data["password"],  # In production, hash this
+        password=get_password_hash(user_data["password"]),
         role=user_data.get("role", "student")
     )
     
@@ -42,8 +42,22 @@ async def register(user_data: dict, db: Session = Depends(get_db)):
 async def login(credentials: dict, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == credentials["email"]).first()
     
-    if not user or user.password != credentials["password"]:  # In production, use hashed passwords
-        logger.warning(f"Failed login attempt for email: {credentials['email']}")
+    if not user:
+        logger.warning(f"Failed login attempt (user not found) for email: {credentials['email']}")
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+        
+    # Check 1: Normal Hash Verification
+    if verify_password(credentials["password"], user.password):
+        # Good to go
+        pass
+    # Check 2: Legacy Plain Text Fallback (Auto-Migration)
+    elif user.password == credentials["password"]:
+        logger.info(f"Migrating legacy plain text password for user: {user.email}")
+        user.password = get_password_hash(credentials["password"])
+        db.commit()
+    else:
+        # Both failed
+        logger.warning(f"Failed login attempt (password mismatch) for email: {credentials['email']}")
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
     logger.info(f"Successful login for user: {user.email} with role: {user.role}")

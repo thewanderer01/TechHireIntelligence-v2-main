@@ -6,13 +6,16 @@ import os
 from app.api.v1 import auth, student, resume, interview, placement, recruiter, public
 from app.core.database import Base, engine
 
+# Initialize FastAPI app
 app = FastAPI(
     title="TechHire Intelligence API",
-    version="1.0.0"
+    version="1.0.0",
+    debug=True
 )
 
 # Ensure uploads directory exists
 os.makedirs("uploads", exist_ok=True)
+
 # Mount static files
 app.mount("/static", StaticFiles(directory="uploads"), name="static")
 
@@ -22,6 +25,7 @@ origins = [
     "http://127.0.0.1:5173",
 ]
 
+# Add CORS Middleware using add_middleware properly
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -31,6 +35,7 @@ app.add_middleware(
 )
 
 # Create tables (dev mode)
+# Ideally this should be in a startup event or migration script, but keeping as is for now
 Base.metadata.create_all(bind=engine)
 
 @app.get("/")

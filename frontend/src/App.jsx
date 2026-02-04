@@ -20,6 +20,7 @@ import JobManagementPage from "./pages/recruiter/JobManagementPage";
 import CandidatePipelinePage from "./pages/recruiter/CandidatePipelinePage";
 import InterviewManagementPage from "./pages/recruiter/InterviewManagementPage";
 import OfferManagementPage from "./pages/recruiter/OfferManagementPage";
+import QuestionBankPage from "./pages/recruiter/QuestionBankPage";
 
 /* ================= AUTH HELPERS ================= */
 import PublicJobApplyPage from "./pages/public/PublicJobApplyPage";
@@ -217,6 +218,7 @@ function AppContent() {
           <Route path="candidates" element={<CandidatePipelinePage />} />
           <Route path="interviews" element={<InterviewManagementPage />} />
           <Route path="offers" element={<OfferManagementPage />} />
+          <Route path="question-bank" element={<QuestionBankPage />} />
           {/* Add other recruiter routes here later */}
         </Route>
 

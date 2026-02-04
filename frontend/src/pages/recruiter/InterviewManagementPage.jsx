@@ -23,7 +23,9 @@ const InterviewManagementPage = () => {
         duration_minutes: 30,
         interview_type: 'technical',
         meeting_link: '',
-        location: 'Remote'
+        location: 'Remote',
+        assessment_link: '',
+        assessment_deadline: ''
     });
 
     useEffect(() => {
@@ -67,10 +69,12 @@ const InterviewManagementPage = () => {
                 duration_minutes: Number(formData.duration_minutes),
                 interview_type: formData.interview_type,
                 meeting_link: formData.meeting_link,
-                location: formData.location
+                location: formData.location,
+                assessment_link: formData.interview_type === 'coding' ? formData.assessment_link : null,
+                assessment_deadline: (formData.interview_type === 'coding' && formData.assessment_deadline) ? formData.assessment_deadline : null
             });
 
-            alert('Interview scheduled successfully!');
+            alert(formData.interview_type === 'coding' ? 'Interview scheduled & Assessment Email sent!' : 'Interview scheduled successfully!');
             setShowForm(false);
             setFormData({
                 application_id: '',
@@ -80,12 +84,14 @@ const InterviewManagementPage = () => {
                 duration_minutes: 30,
                 interview_type: 'technical',
                 meeting_link: '',
-                location: 'Remote'
+                location: 'Remote',
+                assessment_link: '',
+                assessment_deadline: ''
             });
 
             fetchInterviews();
         } catch (error) {
-            alert('Failed to schedule interview');
+            alert('Failed to schedule interview: ' + (error.response?.data?.detail || error.message));
         }
     };
 
@@ -160,6 +166,35 @@ const InterviewManagementPage = () => {
                             </select>
                         </div>
 
+                        {formData.interview_type === 'coding' && (
+                            <div style={{ padding: '16px', backgroundColor: '#eff6ff', borderRadius: '8px', marginBottom: '16px', border: '1px solid #bfdbfe' }}>
+                                <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', color: '#1d4ed8' }}>📧 Automated Coding Assessment</h4>
+                                <div style={{ marginBottom: '16px' }}>
+                                    <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500' }}>Assessment Link (HackerRank, LeetCode, etc.) <span style={{ color: 'red' }}>*</span></label>
+                                    <input
+                                        type="url"
+                                        name="assessment_link"
+                                        value={formData.assessment_link || ''}
+                                        onChange={handleInputChange}
+                                        required
+                                        placeholder="https://..."
+                                        style={{ width: '100%', padding: '8px', border: '1px solid #d1d5db', borderRadius: '4px' }}
+                                    />
+                                </div>
+                                <div>
+                                    <label style={{ display: 'block', marginBottom: '8px', fontWeight: '500' }}>Completion Deadline</label>
+                                    <input
+                                        type="datetime-local"
+                                        name="assessment_deadline"
+                                        value={formData.assessment_deadline || ''}
+                                        onChange={handleInputChange}
+                                        style={{ width: '100%', padding: '8px', border: '1px solid #d1d5db', borderRadius: '4px' }}
+                                    />
+                                </div>
+                                <p style={{ fontSize: '12px', color: '#6b7280', marginTop: '8px' }}>* Candidate will receive an email with these details automatically.</p>
+                            </div>
+                        )}
+
                         <div style={{ marginBottom: '16px' }}>
                             <label style={{ display: 'block', marginBottom: '8px' }}>Duration (Minutes)</label>
                             <input
@@ -172,7 +207,7 @@ const InterviewManagementPage = () => {
                         </div>
 
                         <div style={{ marginBottom: '16px' }}>
-                            <label style={{ display: 'block', marginBottom: '8px' }}>Meeting Link (Zoom/Google Meet)</label>
+                            <label style={{ display: 'block', marginBottom: '8px' }}>Meeting Link (Zoom/Google Meet) {formData.interview_type === 'coding' ? '(Optional)' : ''}</label>
                             <input
                                 type="url"
                                 name="meeting_link"

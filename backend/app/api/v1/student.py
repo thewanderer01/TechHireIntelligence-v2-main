@@ -226,14 +226,21 @@ def get_student_recommendations(user_id: int, db: Session = Depends(get_db)):
         .order_by(Resume.uploaded_at.desc())
         .first()
     )
+    
+    # Also fetch student profile for manual skills
+    profile = db.query(StudentProfile).filter(StudentProfile.user_id == user_id).first()
 
-    if not latest_resume or not latest_resume.skills:
+    resume_skills = _split_skills(latest_resume.skills) if (latest_resume and latest_resume.skills) else []
+    profile_skills = _split_skills(profile.skills) if (profile and profile.skills) else []
+    
+    current_skills = list(set(resume_skills + profile_skills)) # Combine unique skills
+
+    if not current_skills:
         raise HTTPException(
             status_code=400,
-            detail="Upload resume and generate roadmap first",
+            detail="Upload resume or add skills to profile first",
         )
 
-    current_skills = _split_skills(latest_resume.skills)
     normalized_current_skills = normalize_skills(current_skills)
 
     target_role = "full_stack_developer"
@@ -320,41 +327,11 @@ class OfferResponse(BaseModel):
     response: str # accepted, rejected
 
 @router.get("/recruiter-offers")
-def get_student_offers(db: Session = Depends(get_db), current_user = Depends(get_current_user)): # Need get_current_user
-    # Ensure student role (assumed checked by get_current_user or similar logic, 
-    # but student.py usually relies on current_user being passed if we add the dependency)
-    # The file currently doesn't import get_current_user. I need to add it to imports or check how auth is handled.
-    # Looking at file: `from app.core.auth import get_current_user` is MISSING in imports block.
-    # Wait, the other endpoints take `user_id` as path param, not `current_user` dependency. 
-    # Public endpoints? No, they seem internal but unsafe if just user_id?
-    # Actually `router = APIRouter()` is used.
-    # I should follow the pattern. 
-    # BUT, strict security "Student can only view THEIR own offers". 
-    # Using `user_id` param is risky if no auth check.
-    # I will stick to `current_user` dependency for safety as requested.
-    pass 
-    # ... Wait, I can't just inject code if imports are missing.
-    # I'll add imports in the block.
-    
-    # Re-reading file content from Step 1141:
-    # It imports: `from app.core.database import get_db`
-    # It DOES NOT import `get_current_user`.
-    # It seems previous student endpoints trust the `user_id` passed in path (maybe validated by gateway or just insecure MVP).
-    # "ABSOLUTE RULES ... DO NOT break ... Student registration & login".
-    # I should add `get_current_user` to imports if I want to be safe.
-    
-    # Use existing pattern but with safety? 
-    # Recruiter module used `check_recruiter_access`.
-    # I'll implement with `user_id` if that's the pattern, but Validate it matches token?
-    # I will add `from app.core.auth import get_current_user` inside the function or file top?
-    # `student.py` seems to NOT have auth imports.
-    # I will just import it inside the function to avoid breaking top-level if circular (unlikely).
-    # Or better, add it to top-level imports in this Replace block if I can match a large block?
-    # I'll just append at the end and import locally for the new functions.
-
+def get_student_offers(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
     from app.core.auth import get_current_user
     
-    user_id = current_user.id
+    # current_user is a dict payload from JWT
+    user_id = current_user.get("user_id")
     
     offers = db.query(Offer).join(JobApplication).filter(
         JobApplication.student_id == user_id,
@@ -389,11 +366,13 @@ def respond_to_offer(
     offer_id: int, 
     response_data: OfferResponse, 
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user) # Need this
+    current_user = Depends(get_current_user)
 ):
     from app.core.auth import get_current_user
+    from datetime import datetime
     
-    user_id = current_user.id
+    # current_user is a dict payload from JWT
+    user_id = int(current_user.get("sub") or current_user.get("id"))
     
     offer = db.query(Offer).join(JobApplication).filter(
         Offer.id == offer_id,

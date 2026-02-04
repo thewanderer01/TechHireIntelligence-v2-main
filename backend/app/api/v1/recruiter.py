@@ -44,6 +44,8 @@ class InterviewCreate(BaseModel):
     interview_type: str = "technical"
     meeting_link: Optional[str] = None
     location: Optional[str] = None
+    assessment_link: Optional[str] = None
+    assessment_deadline: Optional[datetime] = None
 
 class OfferCreate(BaseModel):
     application_id: int
@@ -386,6 +388,31 @@ async def schedule_interview(
     # Allow scheduling if status is applied, screening, or shortlisted
     # No score check needed
     
+    assessment_email_sent_at = None
+
+    # CODING ROUND VALIDATION & EMAIL AUTOMATION
+    if interview_data.interview_type == "coding":
+        if not interview_data.assessment_link:
+            raise HTTPException(status_code=400, detail="Assessment Link is required for Coding Round")
+        
+        # MOCK EMAIL SENDING
+        student = db.query(User).filter(User.id == application.student_id).first()
+        job = application.job
+        
+        print(f"===========================================================")
+        print(f"[MOCK EMAIL] To: {student.email if student else 'Candidate'}")
+        print(f"Subject: Coding Assessment – {job.job_title} Interview")
+        print(f"-----------------------------------------------------------")
+        print(f"Hi {student.name if student else 'Candidate'},")
+        print(f"You have been scheduled for the Coding Round interview for the role of {job.job_title}.")
+        print(f"Assessment Link: {interview_data.assessment_link}")
+        print(f"Deadline: {interview_data.assessment_deadline or 'As soon as possible'}")
+        print(f"Please complete the assessment before the deadline.")
+        print(f"Best regards,\nHiring Team")
+        print(f"===========================================================")
+        
+        assessment_email_sent_at = datetime.utcnow()
+
     new_interview = Interview(
         application_id=interview_data.application_id,
         recruiter_id=recruiter_id,
@@ -394,6 +421,9 @@ async def schedule_interview(
         interview_type=interview_data.interview_type,
         meeting_link=interview_data.meeting_link,
         location=interview_data.location,
+        assessment_link=interview_data.assessment_link,
+        assessment_deadline=interview_data.assessment_deadline,
+        assessment_email_sent_at=assessment_email_sent_at,
         status="scheduled"
     )
     
@@ -644,3 +674,106 @@ async def delete_offer(
     db.delete(offer)
     db.commit()
     return {"message": "Offer revoked successfully"}
+
+# ========== INTERVIEW QUESTION BANK ==========
+
+from app.models.interview_question import InterviewQuestion, InterviewType
+
+class QuestionCreate(BaseModel):
+    job_id: int
+    interview_type: str  # technical, hr, managerial, coding
+    question_text: str
+    difficulty: Optional[str] = None # Easy, Medium, Hard
+
+@router.get("/questions")
+async def get_questions(
+    job_id: Optional[int] = None,
+    interview_type: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Fetch interview questions filtered by Job and Type."""
+    recruiter_id = check_recruiter_access(current_user)
+    
+    query = db.query(InterviewQuestion).filter(InterviewQuestion.recruiter_id == recruiter_id)
+    
+    if job_id:
+        query = query.filter(InterviewQuestion.job_id == job_id)
+    if interview_type:
+        query = query.filter(InterviewQuestion.interview_type == interview_type)
+        
+    return query.order_by(desc(InterviewQuestion.created_at)).all()
+
+@router.post("/questions")
+async def add_question(
+    question_data: QuestionCreate,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Add a new interview question."""
+    recruiter_id = check_recruiter_access(current_user)
+    
+    # Optional: Verify Job belongs to recruiter?
+    # job = db.query(JobDescription).filter(JobDescription.id == question_data.job_id, JobDescription.created_by == recruiter_id).first()
+    # if not job: raise HTTPException(404, "Job not found")
+    
+    new_question = InterviewQuestion(
+        recruiter_id=recruiter_id,
+        job_id=question_data.job_id,
+        interview_type=question_data.interview_type,
+        question_text=question_data.question_text,
+        difficulty=question_data.difficulty
+    )
+    
+    db.add(new_question)
+    db.commit()
+    db.refresh(new_question)
+    return new_question
+
+@router.put("/questions/{question_id}")
+async def update_question(
+    question_id: int,
+    question_data: QuestionCreate,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Update an interview question."""
+    recruiter_id = check_recruiter_access(current_user)
+    
+    question = db.query(InterviewQuestion).filter(
+        InterviewQuestion.id == question_id, 
+        InterviewQuestion.recruiter_id == recruiter_id
+    ).first()
+    
+    if not question:
+        raise HTTPException(status_code=404, detail="Question not found")
+        
+    question.job_id = question_data.job_id
+    question.interview_type = question_data.interview_type
+    question.question_text = question_data.question_text
+    question.difficulty = question_data.difficulty
+    
+    db.commit()
+    db.refresh(question)
+    return question
+
+@router.delete("/questions/{question_id}")
+async def delete_question(
+    question_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    """Delete an interview question."""
+    recruiter_id = check_recruiter_access(current_user)
+    
+    question = db.query(InterviewQuestion).filter(
+        InterviewQuestion.id == question_id, 
+        InterviewQuestion.recruiter_id == recruiter_id
+    ).first()
+    
+    if not question:
+        raise HTTPException(status_code=404, detail="Question not found")
+        
+    db.delete(question)
+    db.commit()
+    return {"message": "Question deleted successfully"}

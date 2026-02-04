@@ -1267,10 +1267,12 @@ async def get_shortlists(
                 "ats_score": shortlist.ats_score,
                 "status": shortlist.status or "pending",
                 "forwarded_to_recruiter": shortlist.forwarded_to_recruiter or False,
+                "forwarded_company_name": shortlist.forwarded_company_name,
                 "placement_officer_notes": shortlist.placement_officer_notes,
                 "created_at": shortlist.created_at,
                 "updated_at": shortlist.updated_at,
                 "forwarded_at": shortlist.forwarded_at,
+                "placement_confirmed_at": shortlist.placement_confirmed_at,
                 "email": resume.email if resume else None,
                 "university": resume.university if resume else None,
                 "cgpa": resume.cgpa if resume else None
@@ -1329,9 +1331,13 @@ async def approve_shortlist(
             detail="Failed to approve shortlist due to server error"
         )
 
+class ForwardToRecruiterRequest(BaseModel):
+    company_name: Optional[str] = None
+
 @router.post("/shortlists/{shortlist_id}/forward")
 async def forward_to_recruiter(
     shortlist_id: int,
+    request: ForwardToRecruiterRequest,
     db: Session = Depends(get_db),
     current_user = Depends(get_current_user)
 ):
@@ -1352,12 +1358,12 @@ async def forward_to_recruiter(
         shortlist.forwarded_to_recruiter = True
         shortlist.forwarded_at = datetime.utcnow()
         shortlist.status = "forwarded"
+        if request.company_name:
+            shortlist.forwarded_company_name = request.company_name
         
         db.commit()
         
         logger.info(f"Shortlist {shortlist_id} forwarded to recruiter")
-        
-        # TODO: Send notification to recruiter
         
         return {"message": "Resume forwarded to recruiter successfully"}
         
@@ -1370,6 +1376,45 @@ async def forward_to_recruiter(
         raise HTTPException(
             status_code=500,
             detail="Failed to forward shortlist due to server error"
+        )
+
+@router.post("/shortlists/{shortlist_id}/place")
+async def mark_as_placed(
+    shortlist_id: int,
+    db: Session = Depends(get_db),
+    current_user = Depends(get_current_user)
+):
+    user_id = check_placement_access(current_user)
+    
+    try:
+        # Secure query with ownership check
+        shortlist = db.query(Shortlist).join(
+            JobDescription, Shortlist.job_description_id == JobDescription.id
+        ).filter(
+            Shortlist.id == shortlist_id,
+            JobDescription.created_by == user_id
+        ).first()
+
+        if not shortlist:
+            raise HTTPException(status_code=404, detail="Shortlist not found or access denied")
+        
+        shortlist.status = "placed"
+        shortlist.placement_confirmed_at = datetime.utcnow()
+        
+        db.commit()
+        
+        logger.info(f"Shortlist {shortlist_id} marked as placed")
+        return {"message": "Candidate marked as placed successfully"}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Error marking as placed: {e}")
+        logger.error(traceback.format_exc())
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to mark candidate as placed"
         )
 
 # ========== ANALYTICS ==========
@@ -1394,10 +1439,42 @@ async def get_placement_analytics(
             if not analytics.get("overview"):
                 analytics["overview"] = {}
             
-            # Fill in any missing overview fields
+            # Fill in any missing overview fields using MANUAL calculations for new metrics
             overview = analytics["overview"]
-            overview.setdefault("total_students", 0)
-            overview.setdefault("placed_students", 0)
+            
+            # 1. Total Students
+            total_students = db.query(func.count(func.distinct(Resume.user_id))).scalar() or 0
+            overview["total_students"] = total_students
+            
+            # 2. Placed Students (status='placed')
+            placed_students = db.query(func.count(Shortlist.id)).join(
+                JobDescription, Shortlist.job_description_id == JobDescription.id
+            ).filter(
+                Shortlist.status.in_(["placed", "hired"]),
+                JobDescription.created_by == user_id
+            ).scalar() or 0
+            overview["placed_students"] = placed_students
+            
+            # 3. Forwarded Students (status='forwarded')
+            forwarded_students = db.query(func.count(Shortlist.id)).join(
+                JobDescription, Shortlist.job_description_id == JobDescription.id
+            ).filter(
+                Shortlist.status == "forwarded",
+                JobDescription.created_by == user_id
+            ).scalar() or 0
+            overview["forwarded_students"] = forwarded_students
+            
+            # 4. Shortlisted Students (pending/approved)
+            shortlisted_students = db.query(func.count(Shortlist.id)).join(
+                JobDescription, Shortlist.job_description_id == JobDescription.id
+            ).filter(
+                Shortlist.status.in_(["pending", "approved"]),
+                JobDescription.created_by == user_id
+            ).scalar() or 0
+            overview["total_shortlisted"] = shortlisted_students
+            
+            # 5. Rate
+            overview["placement_rate"] = round((placed_students / total_students * 100), 1) if total_students > 0 else 0
             overview.setdefault("placement_rate", 0.0)
             overview.setdefault("total_companies", 0)
             overview.setdefault("active_jobs", 0)

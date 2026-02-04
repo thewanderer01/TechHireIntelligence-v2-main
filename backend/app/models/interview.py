@@ -19,6 +19,11 @@ class Interview(Base):
     meeting_link = Column(String(500), nullable=True)
     location = Column(String(255), nullable=True) # For offline interviews
     
+    # Coding Assessment
+    assessment_link = Column(String(500), nullable=True)
+    assessment_deadline = Column(DateTime, nullable=True)
+    assessment_email_sent_at = Column(DateTime, nullable=True)
+    
     # Status
     status = Column(String(50), default="scheduled") # scheduled, completed, cancelled, no_show
     
